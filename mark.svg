@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+ <defs>
+  <linearGradient id="field" x1="0" y1="0" x2=".9" y2="1"><stop stop-color="#353b59"/><stop offset="1" stop-color="#181a25"/></linearGradient>
+  <linearGradient id="wave"><stop stop-color="#f6bc77"/><stop offset=".46" stop-color="#f5e5bf"/><stop offset="1" stop-color="#7de3dc"/></linearGradient>
+  <clipPath id="edge"><rect width="48" height="48" rx="10"/></clipPath>
+ </defs>
+ <rect width="48" height="48" rx="10" fill="url(#field)"/>
+ <g clip-path="url(#edge)" stroke-linecap="round" stroke-linejoin="round">
+  <g stroke="#999fff" stroke-width="1.2" opacity=".95">
+   <path d="M-3 8 C8 7 14 36 23 31 S34 8 51 15"/>
+   <path d="M-3 13 C8 9 14 37 23 33 S34 10 51 20"/>
+   <path d="M-3 18 C8 11 14 38 23 35 S34 12 51 25"/>
+   <path d="M-3 23 C8 13 14 39 23 37 S34 14 51 30"/>
+   <path d="M-3 28 C8 15 14 40 23 39 S34 16 51 35"/>
+  </g>
+  <g stroke="url(#wave)" stroke-width="1.35">
+   <path d="M-4 30 C7 42 11 4 22 9 S34 37 52 12"/>
+   <path d="M-4 33 C7 47 11 8 22 11 S34 39 52 17"/>
+   <path d="M-4 36 C7 52 11 12 22 13 S34 41 52 22"/>
+   <path d="M-4 39 C7 57 11 16 22 15 S34 43 52 27"/>
+   <path d="M-4 42 C7 62 11 20 22 17 S34 45 52 32"/>
+  </g>
+ </g>
+</svg>
