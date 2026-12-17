@@ -9,8 +9,8 @@
   <meta name="theme-color" content="#f7f6f1">
   <title>Worldsheet Atlas</title>
   <link rel="icon" type="image/svg+xml" href="mark.svg">
-  <link rel="stylesheet" href="viewer.css">
-  <script src="viewer.js" defer></script>
+  <link rel="stylesheet" href="viewer.css?v=2">
+  <script src="viewer.js?v=2" defer></script>
 </head>
 <body>
   <div id="gate">
@@ -26,7 +26,7 @@
         </section>
         <section class="access">
           <h2>Open the Atlas</h2>
-          <p>The Atlas lives in a private GitHub repository. Connect with read access to see the latest version.</p>
+          <p>Open the private Atlas to check GitHub once. Use <strong>Refresh</strong> for new activity.</p>
           <form id="connect" autocomplete="off">
             <label for="access">Fine-grained GitHub token</label>
             <input id="access" type="password" placeholder="github_pat_…" required autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" aria-describedby="privacy">
@@ -37,9 +37,10 @@
           <details>
             <summary>How to get read access</summary>
             <ol>
-              <li><a target="_blank" rel="noopener noreferrer" href="https://github.com/settings/personal-access-tokens/new?name=Worldsheet+Atlas&amp;target_name=VityaGorbenko&amp;contents=read&amp;expires_in=30">Create a fine-grained token on GitHub ↗</a> using an account with repository access.</li>
+              <li><a target="_blank" rel="noopener noreferrer" href="https://github.com/settings/personal-access-tokens/new?name=Worldsheet+Atlas&amp;target_name=VityaGorbenko&amp;contents=read&amp;pull_requests=read&amp;issues=read&amp;expires_in=30">Create a fine-grained token on GitHub ↗</a> using an account with repository access.</li>
               <li>Choose <strong>Only select repositories</strong> and select <strong>VityaGorbenko/worldsheet-atlas</strong>.</li>
-              <li>Set <strong>Contents</strong> to <strong>Read-only</strong>. Leave the required metadata permission as is. Generate the token and enter it above.</li>
+              <li>Set <strong>Contents</strong> to read-only for research branches. For review status and agent reports, also give <strong>Pull requests</strong> and <strong>Issues</strong> read-only access.</li>
+              <li>Generate the token and enter it above. No write access is needed.</li>
             </ol>
           </details>
           <p id="privacy">The token goes directly to api.github.com. It stays in this tab’s memory until you lock the Atlas or reload.</p>
@@ -47,13 +48,13 @@
       </article>
     </main>
     <footer class="wrap"><span>Already signed in on GitHub?</span>
-      <a href="https://github.com/VityaGorbenko/worldsheet-atlas/raw/refs/heads/main/index.html" rel="noopener noreferrer" target="_blank">Download the private offline copy ↗</a>
+      <a href="https://github.com/VityaGorbenko/worldsheet-atlas/raw/refs/heads/main/index.html" rel="noopener noreferrer" target="_blank">Download the last saved copy ↗</a>
     </footer>
   </div>
   <div id="workspace" hidden>
     <div class="bar">
       <span id="status" role="status" aria-live="polite">Opening…</span>
-      <button type="button" id="refresh">Refresh</button>
+      <button type="button" id="refresh" title="Read current activity from GitHub">Refresh</button>
       <button type="button" id="lock">Lock</button>
     </div>
     <div id="page"></div>

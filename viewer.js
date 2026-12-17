@@ -1,8 +1,7 @@
 'use strict';
 (() => {
   const $ = id => document.getElementById(id);
-  const endpoint = 'https://api.github.com/repos/VityaGorbenko/worldsheet-atlas/contents/index.html?ref=main';
-  const interval = 30000;
+  const api = 'https://api.github.com/repos/VityaGorbenko/worldsheet-atlas/';
   let session = null;
 
   // The cover is static decoration. No project data ships with this page.
@@ -23,62 +22,23 @@
     }
   }
 
-  // This function runs inside the isolated frame. It never receives the token.
-  function bridge(){
-    const banner=document.createElement('style');
-    banner.textContent='#sync{display:none!important}';
-    document.head.appendChild(banner);
-    document.addEventListener('click',event=>{
-      const a=event.target.closest('a[href^="#"]');
-      if(!a)return;
-      event.preventDefault();
-      window.location.hash=a.getAttribute('href');
-    });
-    let pending;
-    function update(){
-      if(!pending || document.querySelector('dialog[open], :is(input,textarea,select):focus') ||
-         document.body.classList.contains('expanded'))return;
-      const savedY=window.scrollY;
-      const details=[...document.querySelectorAll('details')].map(d=>d.open);
-      progress=pending;
-      active=progress.open;
-      integrated=progress.integrated;
-      records=[...active,...integrated];
-      pending=null;
-      if(!location.hash.startsWith('#planar/plan')){
-        render();
-        document.querySelectorAll('details').forEach((d,i)=>{if(details[i])d.open=true});
-        window.scrollTo(0,savedY);
-      }
-    }
-    window.addEventListener('message',event=>{
-      if(event.source!==window.parent||event.data?.type!=='atlas-revision')return;
-      pending=event.data.data;
-      update();
-    });
-    window.addEventListener('focusout',()=>setTimeout(update,0));
-    document.addEventListener('close',()=>setTimeout(update,0),true);
-    document.addEventListener('click',()=>setTimeout(update,0));
-    document.addEventListener('keydown',()=>setTimeout(update,0));
+  // The private document gets only a read-only channel. Keep the token here.
+  // Do not follow links returned by GitHub or accept arbitrary URLs from the frame.
+  function permitted(path){
+    if(typeof path!=='string'||path.length>2000)return false;
+    const id='[a-f0-9]{40}';
+    return path==='branches/main'||
+      /^(?:branches\?|pulls\?state=open&base=main&sort=created&direction=asc&|issues\/1\/comments\?since=[0-9ATZ.%-]+&)per_page=100&page=\d+$/.test(path)||
+      new RegExp('^git/(trees/'+id+'\\?recursive=1|blobs/'+id+')$').test(path)||
+      new RegExp('^compare/'+id+'\\.\\.\\.'+id+'(?:\\?per_page=100&page=\\d+)?$').test(path)||
+      /^commits\?sha=[0-9a-f]{40}&path=records(?:%2F[a-z0-9-]+){3}%2F&per_page=(1|100)(?:&page=\d+)?$/.test(path);
   }
 
-  function mount(state,html) {
-    const file = html.replace('</body>', ()=>'<script>('+bridge.toString()+')();</'+'script></body>');
-    const frame=document.createElement('iframe');
-    frame.title='Worldsheet Atlas';
-    frame.sandbox='allow-scripts allow-forms allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox';
-    frame.referrerPolicy='no-referrer';
-    frame.srcdoc=file;
-    state.frame=frame;
-    $('page').replaceChildren(frame);
-    $('gate').hidden=true;
-    $('workspace').hidden=false;
-    window.scrollTo(0,0);
-  }
   function lock(message=''){
     if(session){
-      clearTimeout(session.timer);
+      clearTimeout(session.readyTimer);
       session.abort?.abort();
+      session.port?.close();
       session.key='';
     }
     session=null;
@@ -91,52 +51,96 @@
     $('notice').textContent=message;
     $('notice').hidden=!message;
   }
-  async function check(state){
-    if(state!==session||state.busy)return;
-    clearTimeout(state.timer);
+
+  async function request(state,path,raw=false){
+    if(state!==session||!state.busy||(!raw&&!permitted(path)))throw Error('blocked');
+    const abort=new AbortController();
+    state.abort=abort;
+    const until=setTimeout(()=>abort.abort(),45000);
+    try{
+      const headers={Accept:raw?'application/vnd.github.raw+json':'application/vnd.github+json',
+        Authorization:'Bearer '+state.key};
+      const response=await fetch(api+path,{method:'GET',headers,signal:abort.signal,
+        credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error'});
+      if(!response.ok){
+        if(response.status===429||response.status===403&&
+            (response.headers.get('x-ratelimit-remaining')==='0'||response.headers.has('retry-after')))throw Error('limit');
+        if(response.status===401||([403,404].includes(response.status)&&(raw||path==='branches/main'))){
+          if(state===session)lock('Check the private repository selection, Contents read access and token expiration.');
+          throw Error('denied');
+        }
+        if([403,404].includes(response.status))throw Error('denied');
+        throw Error('unavailable');
+      }
+      return await (raw?response.text():response.json());
+    }finally{
+      clearTimeout(until);
+      if(state.abort===abort)state.abort=null;
+    }
+  }
+
+  function status(label,warning=false){
+    $('status').textContent=label;
+    $('status').classList.toggle('warning',warning);
+  }
+  function refresh(state){
+    if(state!==session||state.busy||!state.port)return;
     state.busy=true;
     $('refresh').disabled=true;
-    state.abort=new AbortController();
-    const timeout=setTimeout(()=>state.abort.abort(),20000);
-    try{
-      const headers={Accept:'application/vnd.github.raw+json',Authorization:'Bearer '+state.key};
-      if(state.etag)headers['If-None-Match']=state.etag;
-      const response=await fetch(endpoint,{method:'GET',headers,signal:state.abort.signal,
-        credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error'});
-      if(state!==session)return;
-      if([401,404].includes(response.status)||(response.status===403&&response.headers.get('x-ratelimit-remaining')!=='0')){
-        lock('GitHub did not grant access. Check the selected repository, read permission and token expiration.');
-        return;
-      }
-      if(response.status!==304){
-        if(!response.ok)throw Error();
-        const html=await response.text();
-        if(state!==session)return;
-        const match=html.match(/<script id="records" type="application\/json">([^<]+)<\/script>/);
-        if(!match||!html.startsWith('<!doctype html>'))throw Error();
-        const data=JSON.parse(match[1]);
-        if(!Array.isArray(data.open)||!Array.isArray(data.integrated)||!data.captured)throw Error();
-        if(!state.frame)mount(state,html);
-        else if(state.last!==match[1]){
-          // The sandboxed frame has an opaque origin. Address its exact WindowProxy.
-          state.frame.contentWindow.postMessage({type:'atlas-revision',data},'*');
+    status('Checking GitHub…');
+    state.port.postMessage({type:'refresh'});
+  }
+  function attach(state,frame){
+    if(state!==session)return;
+    const {port1,port2}=new MessageChannel();
+    state.port=port1;
+    port1.onmessage=async({data})=>{
+      if(state!==session||!data)return;
+      if(data.type==='ready'){
+        clearTimeout(state.readyTimer);
+        refresh(state);
+      }else if(data.type==='get'&&state.busy&&!state.abort){
+        let reply;
+        try{reply={result:await request(state,data.path)}}
+        catch(e){reply={error:['denied','limit'].includes(e.message)?e.message:'unavailable'}}
+        if(state===session)port1.postMessage({id:data.id,...reply});
+      }else if(data.type==='status'||data.type==='done'){
+        status(String(data.message).slice(0,240),data.warning);
+        if(data.type==='done'){
+          state.busy=false;
+          $('refresh').disabled=false;
         }
-        state.last=match[1];
-        state.etag=response.headers.get('etag');
       }
-      const stamp=new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});
-      $('status').textContent='Private · Checked '+stamp+' · Every 30 s';
-    }catch{
+    };
+    // A sandboxed frame has an opaque origin. Only its WindowProxy gets this port.
+    frame.contentWindow.postMessage({type:'atlas-viewer'},'*',[port2]);
+    state.readyTimer=setTimeout(()=>{
+      if(state===session&&!state.busy&&$('refresh').disabled)status('Saved copy · Reload the viewer to reconnect.',true);
+    },6000);
+  }
+  async function open(state){
+    state.busy=true;
+    $('open').disabled=true;
+    $('notice').hidden=true;
+    $('refresh').disabled=true;
+    try{
+      const html=await request(state,'contents/index.html?ref=main',true);
       if(state!==session)return;
-      if(!state.frame)lock('Could not load the private Atlas. Check your connection and try again.');
-      else $('status').textContent='Showing last update · Retrying in 30 s';
-    }finally{
-      clearTimeout(timeout);
+      if(!html.startsWith('<!doctype html>')||!html.includes('id="records" type="application/json"'))throw Error('unavailable');
       state.busy=false;
-      if(session===state){
-        $('refresh').disabled=false;
-        if(!document.hidden)state.timer=setTimeout(()=>check(state),interval);
-      }
+      const frame=document.createElement('iframe');
+      frame.title='Worldsheet Atlas';
+      frame.sandbox='allow-scripts allow-forms allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox';
+      frame.referrerPolicy='no-referrer';
+      frame.addEventListener('load',()=>attach(state,frame),{once:true});
+      frame.srcdoc=html;
+      status('Opening saved copy…');
+      $('page').replaceChildren(frame);
+      $('gate').hidden=true;
+      $('workspace').hidden=false;
+      window.scrollTo(0,0);
+    }catch(e){
+      if(state===session)lock(e.message==='limit'?'GitHub API limit reached. Try later.':'Could not open the private Atlas. Please try again.');
     }
   }
   $('connect').addEventListener('submit',event=>{
@@ -145,17 +149,10 @@
     const key=$('access').value.trim();
     if(!key)return;
     $('connect').reset();
-    $('open').disabled=true;
-    $('notice').hidden=true;
     session={key};
-    check(session);
+    open(session);
   });
   $('lock').onclick=()=>{lock();$('access').focus()};
-  $('refresh').onclick=()=>{if(session)check(session)};
-  document.addEventListener('visibilitychange',()=>{
-    if(!session)return;
-    clearTimeout(session.timer);
-    if(!document.hidden)check(session);
-  });
+  $('refresh').onclick=()=>{if(session)refresh(session)};
   window.addEventListener('pagehide',()=>lock());
 })();
