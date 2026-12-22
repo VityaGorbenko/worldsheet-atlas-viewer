@@ -64,5 +64,11 @@ iframe{display:block;width:100%;height:100%;border:none}
 .bar #status.warning{color:#ffe19e}
 .bar #status{overflow-wrap:anywhere;line-height:1.4}
 .bar button{flex-shrink:0}
-.bar #refresh{font-weight:560;color:#23231e;background:#fffefa}
+.bar #refresh{display:flex;align-items:center;gap:6px;font-weight:560;color:#23231e;background:#fffefa}
 .bar #refresh:not(:disabled):hover{background:#e5e8f0}
+.bar #refresh svg{width:1rem;height:1rem;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.bar #refresh:disabled{opacity:.84}
+@media(prefers-reduced-motion:no-preference){
+ .bar #refresh[aria-busy="true"] svg{animation:spin 1.1s linear infinite}
+ @keyframes spin{to{transform:rotate(360deg)}}
+}

@@ -9,8 +9,8 @@
   <meta name="theme-color" content="#f7f6f1">
   <title>Worldsheet Atlas</title>
   <link rel="icon" type="image/svg+xml" href="mark.svg">
-  <link rel="stylesheet" href="viewer.css?v=2">
-  <script src="viewer.js?v=2" defer></script>
+  <link rel="stylesheet" href="viewer.css?v=3">
+  <script src="viewer.js?v=3" defer></script>
 </head>
 <body>
   <div id="gate">
@@ -54,7 +54,7 @@
   <div id="workspace" hidden>
     <div class="bar">
       <span id="status" role="status" aria-live="polite">Opening…</span>
-      <button type="button" id="refresh" title="Read current activity from GitHub">Refresh</button>
+      <button type="button" id="refresh" title="Read current activity from GitHub" aria-describedby="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>Refresh</button>
       <button type="button" id="lock">Lock</button>
     </div>
     <div id="page"></div>

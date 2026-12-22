@@ -2,6 +2,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   const api = 'https://api.github.com/repos/VityaGorbenko/worldsheet-atlas/';
+  const maxReads = 3;
   let session = null;
 
   // The cover is static decoration. No project data ships with this page.
@@ -37,7 +38,7 @@
   function lock(message=''){
     if(session){
       clearTimeout(session.readyTimer);
-      session.abort?.abort();
+      for(const request of session.requests)request.abort();
       session.port?.close();
       session.key='';
     }
@@ -46,17 +47,34 @@
     $('workspace').hidden=true;
     $('gate').hidden=false;
     $('open').disabled=false;
-    $('refresh').disabled=false;
+    busy(false);
     $('connect').reset();
     $('notice').textContent=message;
     $('notice').hidden=!message;
   }
 
+  function busy(on){
+    $('refresh').disabled=on;
+    $('refresh').setAttribute('aria-busy',String(on));
+  }
+
   async function request(state,path,raw=false){
-    if(state!==session||!state.busy||(!raw&&!permitted(path)))throw Error('blocked');
+    if(state!==session||!state.busy||(!raw&&!permitted(path))||state.requests.size>=maxReads)throw Error('blocked');
+    // Retry one interrupted read. Never retry a permission or rate-limit response.
+    for(let attempt=0; ;attempt++){
+      if(state!==session||!state.busy||state.problem)throw Error('blocked');
+      try{return await read(state,path,raw)}
+      catch(e){
+        if(attempt||state!==session||['denied','limit','unavailable'].includes(e.message))throw e;
+        await new Promise(resolve=>setTimeout(resolve,800));
+      }
+    }
+  }
+
+  async function read(state,path,raw){
     const abort=new AbortController();
-    state.abort=abort;
-    const until=setTimeout(()=>abort.abort(),45000);
+    state.requests.add(abort);
+    const until=setTimeout(()=>abort.abort(),30000);
     try{
       const headers={Accept:raw?'application/vnd.github.raw+json':'application/vnd.github+json',
         Authorization:'Bearer '+state.key};
@@ -64,18 +82,26 @@
         credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',redirect:'error'});
       if(!response.ok){
         if(response.status===429||response.status===403&&
-            (response.headers.get('x-ratelimit-remaining')==='0'||response.headers.has('retry-after')))throw Error('limit');
+            (response.headers.get('x-ratelimit-remaining')==='0'||response.headers.has('retry-after'))){
+          const reset=Number(response.headers.get('x-ratelimit-reset'))*1000;
+          const wait=Number(response.headers.get('retry-after'))*1000;
+          const next=wait?Date.now()+wait:reset;
+          state.problem='GitHub rate limit reached. '+(next>Date.now()?'Try again after '+new Date(next).toLocaleTimeString()+'.':'Try again later.');
+          throw Error('limit');
+        }
         if(response.status===401||([403,404].includes(response.status)&&(raw||path==='branches/main'))){
-          if(state===session)lock('Check the private repository selection, Contents read access and token expiration.');
+          state.problem=raw?'Check the private repository selection, Contents read access and token expiration.':
+            'GitHub access expired or changed. Export any tasks before locking and reconnecting.';
           throw Error('denied');
         }
         if([403,404].includes(response.status))throw Error('denied');
+        if(response.status===408||response.status>=500)throw Error('temporary');
         throw Error('unavailable');
       }
       return await (raw?response.text():response.json());
     }finally{
       clearTimeout(until);
-      if(state.abort===abort)state.abort=null;
+      state.requests.delete(abort);
     }
   }
 
@@ -84,51 +110,67 @@
     $('status').classList.toggle('warning',warning);
   }
   function refresh(state){
-    if(state!==session||state.busy||!state.port)return;
+    if(state!==session||state.busy)return;
+    busy(true);
+    if(!state.ready){
+      status('Connecting to the Atlas…');
+      attach(state,state.frame);
+      return;
+    }
     state.busy=true;
-    $('refresh').disabled=true;
+    state.problem='';
     status('Checking GitHub…');
     state.port.postMessage({type:'refresh'});
   }
   function attach(state,frame){
     if(state!==session)return;
+    state.port?.close();
+    clearTimeout(state.readyTimer);
     const {port1,port2}=new MessageChannel();
     state.port=port1;
     port1.onmessage=async({data})=>{
-      if(state!==session||!data)return;
+      if(state!==session||state.port!==port1||!data)return;
       if(data.type==='ready'){
         clearTimeout(state.readyTimer);
+        state.ready=true;
         refresh(state);
-      }else if(data.type==='get'&&state.busy&&!state.abort){
+      }else if(data.type==='get'){
+        // Always settle each request by ID, including rejections. Dropping a
+        // concurrent request leaves the frame waiting for a reply forever.
         let reply;
         try{reply={result:await request(state,data.path)}}
         catch(e){reply={error:['denied','limit'].includes(e.message)?e.message:'unavailable'}}
-        if(state===session)port1.postMessage({id:data.id,...reply});
+        if(state===session&&state.port===port1)port1.postMessage({id:data.id,...reply});
       }else if(data.type==='status'||data.type==='done'){
-        status(String(data.message).slice(0,240),data.warning);
+        if(state.problem)status(state.problem,true);
+        else if(data.message)status(String(data.message).slice(0,240),data.warning);
         if(data.type==='done'){
           state.busy=false;
-          $('refresh').disabled=false;
+          busy(false);
         }
       }
     };
     // A sandboxed frame has an opaque origin. Only its WindowProxy gets this port.
-    frame.contentWindow.postMessage({type:'atlas-viewer'},'*',[port2]);
+    frame.contentWindow.postMessage({type:'atlas-viewer',maxReads},'*',[port2]);
     state.readyTimer=setTimeout(()=>{
-      if(state===session&&!state.busy&&$('refresh').disabled)status('Saved copy · Reload the viewer to reconnect.',true);
+      if(state===session&&!state.ready){
+        busy(false);
+        status('Saved copy · Press Refresh to reconnect.',true);
+      }
     },6000);
   }
   async function open(state){
     state.busy=true;
     $('open').disabled=true;
     $('notice').hidden=true;
-    $('refresh').disabled=true;
+    busy(true);
     try{
       const html=await request(state,'contents/index.html?ref=main',true);
       if(state!==session)return;
       if(!html.startsWith('<!doctype html>')||!html.includes('id="records" type="application/json"'))throw Error('unavailable');
       state.busy=false;
       const frame=document.createElement('iframe');
+      state.frame=frame;
       frame.title='Worldsheet Atlas';
       frame.sandbox='allow-scripts allow-forms allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox';
       frame.referrerPolicy='no-referrer';
@@ -140,7 +182,7 @@
       $('workspace').hidden=false;
       window.scrollTo(0,0);
     }catch(e){
-      if(state===session)lock(e.message==='limit'?'GitHub API limit reached. Try later.':'Could not open the private Atlas. Please try again.');
+      if(state===session)lock(state.problem||'Could not open the private Atlas. Please try again.');
     }
   }
   $('connect').addEventListener('submit',event=>{
@@ -149,7 +191,7 @@
     const key=$('access').value.trim();
     if(!key)return;
     $('connect').reset();
-    session={key};
+    session={key,requests:new Set()};
     open(session);
   });
   $('lock').onclick=()=>{lock();$('access').focus()};
